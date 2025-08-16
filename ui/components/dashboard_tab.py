@@ -338,6 +338,15 @@ class DashboardTab(QWidget):
         self.plot_data = plot_data
         self.update_visualizations()
     
+    def update_target_columns(self, columns: List[str]):
+        """Update the target selector with available columns."""
+        self.target_selector.clear()
+        self.target_selector.addItems(columns)
+        if columns:
+            self.target_selector.setEnabled(True)
+        else:
+            self.target_selector.setEnabled(False)
+    
     def update_metrics(self, results: Dict[str, Any]):
         """Update the metrics cards with analysis results."""
         # This would be called with actual analysis results
@@ -371,17 +380,21 @@ class DashboardTab(QWidget):
             self.create_placeholder_plots()
             return
         
-        # Create correlation heatmap
-        if 'correlation' in self.plot_data:
+        # Create correlation heatmap if available
+        if 'correlation' in self.plot_data and self.plot_data['correlation']:
             self._create_correlation_plot(self.plot_data['correlation'])
         
-        # Create distribution plots
-        if 'distributions' in self.plot_data:
+        # Create distribution plots if available
+        if 'distributions' in self.plot_data and self.plot_data['distributions']:
             self._create_distribution_plots(self.plot_data['distributions'])
         
-        # Create categorical plots
-        if 'categorical' in self.plot_data:
+        # Create categorical plots if available
+        if 'categorical' in self.plot_data and self.plot_data['categorical']:
             self._create_categorical_plots(self.plot_data['categorical'])
+        
+        # If no plots were created, show a basic summary
+        if self.plots_layout.count() == 0:
+            self._create_data_summary_plot()
     
     def update_feature_importance(self, feature_analysis: Dict[str, Any]):
         """Update the feature importance visualization."""
@@ -566,51 +579,192 @@ class DashboardTab(QWidget):
             self.plots_layout.addWidget(error_label)
     
     def _create_importance_plot(self, scores: Dict[str, float]):
-        """Create feature importance bar plot."""
+        """Create feature importance visualization with scrollable cards."""
         try:
             # Sort features by importance
             sorted_features = sorted(scores.items(), key=lambda x: x[1], reverse=True)
             
-            # Take top 15 features
-            top_features = sorted_features[:15]
-            
-            if not top_features:
+            if not sorted_features:
                 self.create_placeholder_importance()
                 return
             
-            features, importances = zip(*top_features)
+            # Create a scrollable area for feature cards
+            scroll_area = QScrollArea()
+            scroll_area.setWidgetResizable(True)
+            scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            scroll_area.setMaximumHeight(400)  # Limit height to make it scrollable
             
-            fig = Figure(figsize=(10, 8), dpi=80, facecolor='#1e1e1e')
-            canvas = FigureCanvas(fig)
+            # Content widget for the scroll area
+            content_widget = QWidget()
+            content_layout = QVBoxLayout(content_widget)
+            content_layout.setSpacing(8)
+            content_layout.setContentsMargins(10, 10, 10, 10)
             
-            ax = fig.add_subplot(111, facecolor='#2d2d2d')
+            # Create feature importance cards
+            for i, (feature, score) in enumerate(sorted_features):
+                feature_card = self._create_feature_card(feature, score, i + 1)
+                content_layout.addWidget(feature_card)
             
-            # Create horizontal bar plot
-            y_pos = np.arange(len(features))
-            bars = ax.barh(y_pos, importances, color='#0078d7', alpha=0.7, edgecolor='#40a9ff')
+            # Add stretch to push cards to top
+            content_layout.addStretch()
             
-            ax.set_yticks(y_pos)
-            ax.set_yticklabels(features, color='#b3b3b3')
-            ax.set_xlabel('Importance Score', color='#b3b3b3')
-            ax.set_title('Feature Importance (Top 15)', color='#ffffff', fontsize=14, pad=20)
-            
-            # Add value labels on bars
-            for i, (bar, importance) in enumerate(zip(bars, importances)):
-                ax.text(bar.get_width() + 0.001, bar.get_y() + bar.get_height()/2, 
-                       f'{importance:.3f}', ha='left', va='center', color='#ffffff', fontsize=8)
-            
-            # Style
-            ax.tick_params(colors='#b3b3b3')
-            for spine in ax.spines.values():
-                spine.set_color('#404040')
-            ax.grid(True, alpha=0.3, color='#404040', axis='x')
-            
-            fig.tight_layout()
-            
-            self.importance_layout.addWidget(canvas)
+            # Set up scroll area
+            scroll_area.setWidget(content_widget)
+            self.importance_layout.addWidget(scroll_area)
             
         except Exception as e:
-            error_label = QLabel(f"Error creating importance plot: {str(e)}")
+            error_label = QLabel(f"Error creating importance visualization: {str(e)}")
             error_label.setObjectName("placeholderLabel")
             error_label.setStyleSheet("color: #f44336;")
             self.importance_layout.addWidget(error_label)
+    
+    def _create_feature_card(self, feature_name: str, importance_score: float, rank: int):
+        """Create a card widget for individual feature importance."""
+        card = QWidget()
+        card.setObjectName("featureCard")
+        
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(10)
+        
+        # Rank badge
+        rank_label = QLabel(f"#{rank}")
+        rank_label.setObjectName("rankLabel")
+        rank_label.setFixedSize(30, 30)
+        rank_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(rank_label)
+        
+        # Feature name
+        name_label = QLabel(feature_name)
+        name_label.setObjectName("featureName")
+        name_label.setWordWrap(True)
+        layout.addWidget(name_label)
+        
+        # Progress bar for visual representation
+        progress_container = QWidget()
+        progress_layout = QVBoxLayout(progress_container)
+        progress_layout.setSpacing(2)
+        progress_layout.setContentsMargins(0, 0, 0, 0)
+        
+        # Score value
+        score_label = QLabel(f"{importance_score:.4f}")
+        score_label.setObjectName("scoreLabel")
+        score_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        progress_layout.addWidget(score_label)
+        
+        # Visual bar
+        bar_container = QWidget()
+        bar_container.setFixedHeight(6)
+        bar_container.setObjectName("progressBar")
+        
+        # Calculate width percentage (assume max score is 1.0)
+        width_percent = min(100, int(importance_score * 100))
+        bar_container.setStyleSheet(f"""
+            QWidget#progressBar {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #0078d7, stop:{width_percent/100} #0078d7,
+                    stop:{width_percent/100} #404040, stop:1 #404040);
+                border-radius: 3px;
+            }}
+        """)
+        
+        progress_layout.addWidget(bar_container)
+        layout.addWidget(progress_container)
+        
+        # Apply card styling
+        card.setStyleSheet("""
+            QWidget#featureCard {
+                background-color: #2d2d2d;
+                border: 1px solid #404040;
+                border-radius: 6px;
+                margin: 2px;
+            }
+            
+            QWidget#featureCard:hover {
+                border-color: #0078d7;
+                background-color: #353535;
+            }
+            
+            QLabel#rankLabel {
+                background-color: #0078d7;
+                color: white;
+                border-radius: 15px;
+                font-weight: bold;
+                font-size: 12px;
+            }
+            
+            QLabel#featureName {
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 500;
+            }
+            
+            QLabel#scoreLabel {
+                color: #40a9ff;
+                font-size: 12px;
+                font-weight: bold;
+            }
+        """)
+        
+        return card
+    
+    def _create_data_summary_plot(self):
+        """Create a basic data summary visualization when no other plots are available."""
+        try:
+            # Create a simple text-based summary
+            summary_widget = QWidget()
+            summary_layout = QVBoxLayout(summary_widget)
+            summary_layout.setSpacing(15)
+            summary_layout.setContentsMargins(20, 20, 20, 20)
+            
+            # Title
+            title = QLabel("📊 Data Summary")
+            title.setObjectName("plotTitle")
+            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            summary_layout.addWidget(title)
+            
+            # Summary info
+            info_text = """
+            <div style='text-align: center; color: #b3b3b3;'>
+                <p style='font-size: 14px; margin: 10px;'>
+                    This dataset appears to contain primarily categorical/text data.
+                </p>
+                <p style='font-size: 12px; margin: 5px;'>
+                    • Correlation analysis requires numeric columns<br>
+                    • Feature importance analysis has been completed<br>
+                    • Use the Dataset tab to explore individual columns
+                </p>
+            </div>
+            """
+            
+            info_label = QLabel(info_text)
+            info_label.setWordWrap(True)
+            info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            summary_layout.addWidget(info_label)
+            
+            # Style the summary widget
+            summary_widget.setObjectName("summaryWidget")
+            summary_widget.setStyleSheet("""
+                QWidget#summaryWidget {
+                    background-color: #2d2d2d;
+                    border: 1px solid #404040;
+                    border-radius: 8px;
+                    margin: 10px;
+                }
+                
+                QLabel#plotTitle {
+                    color: #ffffff;
+                    font-size: 18px;
+                    font-weight: bold;
+                    padding: 10px;
+                }
+            """)
+            
+            self.plots_layout.addWidget(summary_widget)
+            
+        except Exception as e:
+            error_label = QLabel(f"Error creating summary: {str(e)}")
+            error_label.setObjectName("placeholderLabel")
+            error_label.setStyleSheet("color: #f44336;")
+            self.plots_layout.addWidget(error_label)

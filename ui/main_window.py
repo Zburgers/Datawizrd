@@ -307,8 +307,10 @@ class DataWizrdMainWindow(QMainWindow):
         """Update UI components after data is loaded."""
         # Update sidebar
         self.sidebar.update_data_info(self.data_manager.get_file_info())
+        # Populate dropdowns with column names
         self.sidebar.populate_target_columns(list(self.data_manager.df.columns))
         self.sidebar.populate_feature_list(list(self.data_manager.df.columns))
+        self.dashboard_tab.update_target_columns(list(self.data_manager.df.columns))
         
         # Update dataset tab
         preview_data = self.data_manager.get_preview_data()
